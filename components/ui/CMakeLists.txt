@@ -1,0 +1,28 @@
+idf_component_register(
+    SRCS
+        "src/ui.c"
+        "src/ui_theme.c"
+        "src/ui_radar.c"
+        "src/ui_list.c"
+        "src/ui_detail.c"
+        "src/ui_settings.c"
+        "src/ui_diag.c"
+        "src/ui_setup.c"
+    INCLUDE_DIRS "include"
+    REQUIRES
+        lvgl
+        board
+        datastore
+        app_settings
+        util
+        flightdb
+        runways
+        coastline
+        routes
+        adsb
+        net
+        esp_timer
+        esp_system
+        heap
+        freertos
+)

@@ -1,0 +1,20 @@
+idf_component_register(
+    SRCS
+        "src/net_wifi.c"
+        "src/net_config_web.c"
+        "src/net_sntp.c"
+        "src/net_http.c"
+    INCLUDE_DIRS "include"
+    REQUIRES
+        heap
+        esp_wifi
+        esp_event
+        esp_netif
+        esp_http_server
+        esp_http_client
+        nvs_flash
+        app_settings
+        esp_timer
+        tuanpmt__esp_wifi_manager
+        tuanpmt__esp_bus
+)

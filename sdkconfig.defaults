@@ -1,0 +1,82 @@
+# Target 
+CONFIG_IDF_TARGET="esp32s3"
+
+# Serial flasher config 
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_ESPTOOLPY_FLASH_SAMPLE_MODE_STR=y
+
+# Partition table 
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# PSRAM (Quad, 8 MB, 40 MHz) 
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_QUAD=y
+CONFIG_SPIRAM_TYPE_AUTO=y
+CONFIG_SPIRAM_SPEED_40M=y
+CONFIG_SPIRAM_BOOT_INIT=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=32768
+
+# CPU 
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# FreeRTOS (LVGL on core 1, networking on core 0) 
+CONFIG_FREERTOS_HZ=1000
+# Creating the complete LVGL screen tree happens during app_main startup.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
+
+# LVGL (managed lvgl/lvgl@9.5 component, configured via Kconfig) 
+CONFIG_LV_COLOR_DEPTH_16=y
+# I80 parallel panel sends bytes in order; no global byte swap here.
+CONFIG_LV_USE_USER_DATA=y
+CONFIG_LV_FONT_MONTSERRAT_14=y
+CONFIG_LV_FONT_MONTSERRAT_16=y
+CONFIG_LV_FONT_MONTSERRAT_20=y
+CONFIG_LV_USE_MSG=y
+CONFIG_LV_USE_OBSERVER=y
+CONFIG_LV_USE_LARGE_COORD=y
+# LVGL draw tasks come from the system heap; the 64 KB builtin pool
+# overflows (and its assert handler spins) on dense canvas frames.
+CONFIG_LV_USE_CLIB_MALLOC=y
+
+# WiFi provisioning / mDNS 
+CONFIG_ESP_WIFI_ENABLED=y
+# Use the manager's built-in fallback captive portal; v1.1.0's optional
+# Preact dist files are absent from the registry archive (upstream issue #3).
+# CONFIG_WIFI_MGR_ENABLE_WEBUI is not set
+CONFIG_WIFI_MGR_AP_SSID="FlightTracker-Setup"
+CONFIG_WIFI_MGR_MDNS_HOSTNAME="flight-tracker"
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y
+CONFIG_MDNS_MAX_SERVICES=10
+
+# HTTP client / server / OTA 
+CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS=y
+# The adsb.fi feed is public, read-only data, so cert verification is skipped
+# for it. OTA still supplies the certificate bundle.
+CONFIG_ESP_TLS_INSECURE=y
+CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY=y
+CONFIG_ESP_HTTPS_OTA_DECRYPT_SERVER_CERTS=n
+# Allow plain HTTP OTA URLs during dev (firmware checks scheme at runtime).
+CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP=y
+
+# OTA rollback 
+CONFIG_APP_ROLLBACK_ENABLE=y
+
+# TLS bundle (for HTTPS to adsb.fi) 
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
+# adsb.fi uses a GTS Root R4 chain cross-signed by GlobalSign.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY=y
+
+# LWIP 
+CONFIG_LWIP_MAX_SOCKETS=16
+
+# Logging 
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+CONFIG_LOG_COLORS=y
+
