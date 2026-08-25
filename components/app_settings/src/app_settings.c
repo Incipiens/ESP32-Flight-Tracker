@@ -1,14 +1,18 @@
 #include "app_settings.h"
 
 #include <string.h>
+#include <stdio.h>
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "nvs_flash.h"
 #include "util_geo.h"
+#include "sdlog.h"
+#include "cJSON.h"
 
 static const char *TAG = "settings";
 #define NVS_NS "flights"
+#define SD_BACKUP_PATH SDLOG_MOUNT_POINT "/settings.json"
 
 // default: Amsterdam Schiphol, so the radar is populated on first boot
 #define DEFAULT_LAT 52.3105
@@ -47,6 +51,7 @@ static void apply_defaults(settings_t *s)
     s->refresh_ms = 5000;
     s->theme = 0;
     s->tz_offset_min = 0;
+    s->sleep_timeout_s = 0; // never sleep by default
 }
 
 static void rd_blob_d(nvs_handle_t h, const char *key, double *val)
@@ -83,11 +88,77 @@ static void wr_u32(nvs_handle_t h, const char *key, uint32_t val)
     (void)nvs_set_u32(h, key, val);
 }
 
-static void load_locked(settings_t *s)
+static void write_sd_backup(const settings_t *s)
+{
+    if (!sdlog_is_mounted()) return;
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddNumberToObject(root, "lat", s->lat);
+    cJSON_AddNumberToObject(root, "lon", s->lon);
+    cJSON_AddBoolToObject(root, "units_imperial", s->units_imperial);
+    cJSON_AddNumberToObject(root, "range_preset", s->range_preset);
+    cJSON_AddBoolToObject(root, "show_runways", s->show_runways);
+    cJSON_AddBoolToObject(root, "show_ground", s->show_ground);
+    cJSON_AddBoolToObject(root, "show_trails", s->show_trails);
+    cJSON_AddNumberToObject(root, "refresh_ms", s->refresh_ms);
+    cJSON_AddNumberToObject(root, "theme", s->theme);
+    cJSON_AddNumberToObject(root, "tz_offset_min", s->tz_offset_min);
+    cJSON_AddNumberToObject(root, "sleep_timeout_s", s->sleep_timeout_s);
+    char *text = cJSON_PrintUnformatted(root);
+    if (text) {
+        FILE *f = fopen(SD_BACKUP_PATH, "w");
+        if (f) {
+            fputs(text, f);
+            fclose(f);
+        } else {
+            ESP_LOGW(TAG, "sd backup write failed");
+        }
+        cJSON_free(text);
+    }
+    cJSON_Delete(root);
+}
+
+// Only called when NVS had nothing (first boot / freshly erased). Returns
+// true if the SD file existed and was parsed - caller re-persists into NVS.
+static bool read_sd_backup(settings_t *s)
+{
+    if (!sdlog_is_mounted()) return false;
+    FILE *f = fopen(SD_BACKUP_PATH, "r");
+    if (!f) return false;
+    char buf[512];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    cJSON *root = cJSON_Parse(buf);
+    if (!root) return false;
+    cJSON *j;
+#define GET_NUM(key, field) \
+    if ((j = cJSON_GetObjectItemCaseSensitive(root, key)) && cJSON_IsNumber(j)) s->field = j->valuedouble
+#define GET_BOOL(key, field) \
+    if ((j = cJSON_GetObjectItemCaseSensitive(root, key)) && cJSON_IsBool(j)) s->field = cJSON_IsTrue(j)
+    GET_NUM("lat", lat);
+    GET_NUM("lon", lon);
+    GET_BOOL("units_imperial", units_imperial);
+    GET_NUM("range_preset", range_preset);
+    GET_BOOL("show_runways", show_runways);
+    GET_BOOL("show_ground", show_ground);
+    GET_BOOL("show_trails", show_trails);
+    GET_NUM("refresh_ms", refresh_ms);
+    GET_NUM("theme", theme);
+    GET_NUM("tz_offset_min", tz_offset_min);
+    GET_NUM("sleep_timeout_s", sleep_timeout_s);
+#undef GET_NUM
+#undef GET_BOOL
+    cJSON_Delete(root);
+    return true;
+}
+
+// Returns false when NVS had no saved settings yet (first boot, or the
+// namespace was wiped) - s is left at apply_defaults() in that case.
+static bool load_locked(settings_t *s)
 {
     apply_defaults(s);
     nvs_handle_t h;
-    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) return;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) return false;
     rd_blob_d(h, "lat", &s->lat);
     rd_blob_d(h, "lon", &s->lon);
     uint8_t u8 = s->units_imperial; rd_u8(h, "imp", &u8); s->units_imperial = u8;
@@ -100,7 +171,9 @@ static void load_locked(settings_t *s)
     rd_u32(h, "rfsh", &s->refresh_ms);
     int16_t tz = 0; size_t tn = sizeof(tz);
     if (nvs_get_blob(h, "tz", &tz, &tn) == ESP_OK) s->tz_offset_min = tz;
+    rd_u32(h, "slp", &s->sleep_timeout_s);
     nvs_close(h);
+    return true;
 }
 
 static esp_err_t save_locked(const settings_t *s)
@@ -119,9 +192,11 @@ static esp_err_t save_locked(const settings_t *s)
     wr_u32(h, "rfsh", s->refresh_ms);
     int16_t tz = (int16_t)s->tz_offset_min;
     nvs_set_blob(h, "tz", &tz, sizeof(tz));
+    wr_u32(h, "slp", s->sleep_timeout_s);
     err = nvs_commit(h);
     nvs_close(h);
     if (err != ESP_OK) ESP_LOGE(TAG, "nvs commit failed: %s", esp_err_to_name(err));
+    write_sd_backup(s); // best-effort, mirrors NVS so a re-flash/erase can recover
     return err;
 }
 
@@ -129,7 +204,11 @@ esp_err_t settings_init(void)
 {
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    load_locked(&s_set);
+    bool had_nvs = load_locked(&s_set);
+    if (!had_nvs && read_sd_backup(&s_set)) {
+        ESP_LOGI(TAG, "NVS was empty, restored settings from SD backup");
+        save_locked(&s_set);
+    }
     xSemaphoreGive(s_lock);
     ESP_LOGI(TAG, "loaded: %.4f,%.4f range=%d imperial=%d",
              s_set.lat, s_set.lon, s_set.range_preset, s_set.units_imperial);
@@ -221,5 +300,13 @@ esp_err_t settings_set_tz(int tz_min)
     if (!s_lock) return ESP_ERR_INVALID_STATE;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     s_set.tz_offset_min = tz_min;
+    return save_and_release();
+}
+
+esp_err_t settings_set_sleep_timeout(uint32_t seconds)
+{
+    if (!s_lock) return ESP_ERR_INVALID_STATE;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_set.sleep_timeout_s = seconds;
     return save_and_release();
 }

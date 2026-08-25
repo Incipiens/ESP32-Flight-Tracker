@@ -27,6 +27,7 @@ typedef struct {
     uint32_t refresh_ms; // ADS-B poll interval, >= 1000
     int theme; // 0 = dark ATC, 1 = light
     int tz_offset_min; // minutes east of UTC
+    uint32_t sleep_timeout_s; // screen sleep after this much touch inactivity; 0 = never
 } settings_t;
 
 // Loads from NVS, or defaults on first boot. Call once at startup.
@@ -45,6 +46,7 @@ esp_err_t settings_set_toggle_ground(bool on);
 esp_err_t settings_set_toggle_trails(bool on);
 esp_err_t settings_set_refresh(uint32_t ms);
 esp_err_t settings_set_tz(int tz_min);
+esp_err_t settings_set_sleep_timeout(uint32_t seconds);
 
 #ifdef __cplusplus
 }

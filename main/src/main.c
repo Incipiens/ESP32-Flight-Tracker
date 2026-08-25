@@ -2,6 +2,7 @@
 #include "app_settings.h"
 #include "aircraft_store.h"
 #include "adsb_client.h"
+#include "sdlog.h"
 #include "route_service.h"
 #include "net_sntp.h"
 #include "net_wifi.h"
@@ -87,7 +88,8 @@ void app_main(void)
     err = esp_event_loop_create_default();
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) ESP_ERROR_CHECK(err);
 
-    ESP_ERROR_CHECK(settings_init());
+    sdlog_init(); // no card / mount failure just disables logging, not fatal
+    ESP_ERROR_CHECK(settings_init()); // may restore from SD backup if NVS is empty
     aircraft_store_init();
     ESP_ERROR_CHECK(adsb_client_init());
     ESP_ERROR_CHECK(route_service_init());

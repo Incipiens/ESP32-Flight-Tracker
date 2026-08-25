@@ -7,7 +7,7 @@
 #include "lvgl.h"
 
 static lv_obj_t *s_box = NULL;
-static lv_obj_t *s_units = NULL, *s_theme = NULL, *s_range = NULL, *s_refresh = NULL;
+static lv_obj_t *s_units = NULL, *s_theme = NULL, *s_range = NULL, *s_refresh = NULL, *s_sleep = NULL;
 
 static void refresh_labels(void);
 
@@ -105,11 +105,29 @@ static void on_refresh(lv_event_t *e)
     settings_set_refresh(v);
     refresh_labels();
 }
+static void on_sleep(lv_event_t *e)
+{
+    (void)e;
+    settings_t s; settings_get(&s);
+    uint32_t v = s.sleep_timeout_s;
+    if (v == 0) v = 30;
+    else if (v < 120) v = 120;
+    else if (v < 300) v = 300;
+    else if (v < 600) v = 600;
+    else v = 0;
+    settings_set_sleep_timeout(v);
+    refresh_labels();
+}
 static void on_reconfig(lv_event_t *e)
 {
     (void)e;
     (void)net_wifi_start_ap("FlightTracker-Setup");
     ui_show_screen(UI_SCREEN_SETUP);
+}
+static void on_screenshot(lv_event_t *e)
+{
+    (void)e;
+    ui_notify(ui_radar_screenshot() ? "Screenshot saved to SD" : "No SD card / save failed");
 }
 
 static void refresh_labels(void)
@@ -121,6 +139,13 @@ static void refresh_labels(void)
     char b[16];
     snprintf(b, sizeof(b), "%us", (unsigned)(s.refresh_ms / 1000));
     if (s_refresh) lv_label_set_text(s_refresh, b);
+    if (s_sleep) {
+        char sb[16];
+        if (s.sleep_timeout_s == 0) snprintf(sb, sizeof(sb), "Never");
+        else if (s.sleep_timeout_s < 60) snprintf(sb, sizeof(sb), "%us", (unsigned)s.sleep_timeout_s);
+        else snprintf(sb, sizeof(sb), "%um", (unsigned)(s.sleep_timeout_s / 60));
+        lv_label_set_text(s_sleep, sb);
+    }
 }
 
 void ui_settings_create(lv_obj_t *content)
@@ -141,6 +166,7 @@ void ui_settings_create(lv_obj_t *content)
     s_theme = tbtn(row(s_box,"Theme"), on_theme);
     s_range = tbtn(row(s_box,"Radar range"), on_range);
     s_refresh = tbtn(row(s_box,"Refresh interval"), on_refresh);
+    s_sleep = tbtn(row(s_box,"Screen sleep"), on_sleep);
     tsw(row(s_box,"Airport runways"), s.show_runways, on_runways);
     tsw(row(s_box,"Ground aircraft"), s.show_ground, on_ground);
     tsw(row(s_box,"Aircraft trails"), s.show_trails, on_trails);
@@ -152,6 +178,13 @@ void ui_settings_create(lv_obj_t *content)
     lv_obj_add_event_cb(b, on_reconfig, LV_EVENT_CLICKED, NULL);
     lv_obj_t *bl = lv_label_create(b); lv_label_set_text(bl, "Open"); lv_obj_set_style_text_font(bl, UI_FONT_SMALL, 0);
     lv_obj_set_style_text_color(bl, p2->bg, 0);
+
+    lv_obj_t *r2 = row(s_box, "Radar screenshot (SD)");
+    lv_obj_t *sb = lv_button_create(r2);
+    lv_obj_set_style_bg_color(sb, p2->accent, 0);
+    lv_obj_add_event_cb(sb, on_screenshot, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *sbl = lv_label_create(sb); lv_label_set_text(sbl, "Save"); lv_obj_set_style_text_font(sbl, UI_FONT_SMALL, 0);
+    lv_obj_set_style_text_color(sbl, p2->bg, 0);
 
     refresh_labels();
 }
