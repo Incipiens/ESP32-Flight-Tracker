@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include "aircraft.h"
 #include "aircraft_store.h"
+#include "sdlog.h"
 #include "cJSON.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -171,7 +172,7 @@ esp_err_t adsb_client_fetch(double lat, double lon, int radius_nm, bool include_
             aircraft_t a;
             if (parse_ac(e, &a) != 0) continue;
             if (a.on_ground && !include_ground) continue;
-            aircraft_store_upsert(&a);
+            if (aircraft_store_upsert(&a)) sdlog_note_contact(&a);
             count++;
         }
     }

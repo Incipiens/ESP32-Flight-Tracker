@@ -21,6 +21,7 @@ idf_component_register(
         routes
         adsb
         net
+        sdlog
         esp_timer
         esp_system
         heap

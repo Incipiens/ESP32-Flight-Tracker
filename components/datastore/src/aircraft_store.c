@@ -57,11 +57,12 @@ size_t aircraft_store_snapshot(aircraft_t *out, size_t max)
     return n;
 }
 
-void aircraft_store_upsert(const aircraft_t *ac)
+bool aircraft_store_upsert(const aircraft_t *ac)
 {
-    if (!ac || ac->hex[0] == '\0') return;
-    if (!lock_take()) return;
+    if (!ac || ac->hex[0] == '\0') return false;
+    if (!lock_take()) return false;
     int idx = find_idx(ac->hex);
+    bool is_new = (idx < 0);
     aircraft_t *dst;
     size_t store_idx;
     if (idx >= 0) {
@@ -82,7 +83,7 @@ void aircraft_store_upsert(const aircraft_t *ac)
         double incoming = (ac->dst_nm < 0) ? 1e9 : ac->dst_nm;
         if (incoming >= worst) {
             lock_give();
-            return;
+            return false;
         }
         store_idx = victim;
         dst = &s_store[store_idx];
@@ -107,6 +108,7 @@ void aircraft_store_upsert(const aircraft_t *ac)
     *dst = *ac;
     dst->last_seen_ms = now;
     lock_give();
+    return is_new;
 }
 
 void aircraft_store_prune(uint32_t ttl_ms)

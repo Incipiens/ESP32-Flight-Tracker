@@ -13,13 +13,25 @@
 #include "util_misc.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "sdlog.h"
 #include "lvgl.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <time.h>
 
 static lv_obj_t *s_canvas = NULL;
 static uint8_t *s_cbuf = NULL;
+
+// advanced once per radar_redraw() (driven by ui.c's 250ms tick), full
+// sweep every ~60 ticks = ~15s
+static float s_sweep_deg = 0.0f;
+#define SWEEP_STEP_DEG 6.0f
+#define SWEEP_TRAIL_DEG 40.0f
+#define SWEEP_TRAIL_STEPS 24
 
 static lv_obj_t *s_clock = NULL, *s_status = NULL, *s_range = NULL,
                 *s_count = NULL, *s_nearest = NULL, *s_chip = NULL;
@@ -218,6 +230,25 @@ static void draw_coastline(lv_layer_t *layer, const ui_palette_t *pal, const set
     }
 }
 
+static void draw_sweep(lv_layer_t *layer, const ui_palette_t *pal)
+{
+    lv_draw_line_dsc_t ln; lv_draw_line_dsc_init(&ln);
+    ln.color = pal->accent;
+    ln.p1.x = R_CX; ln.p1.y = R_CY;
+
+    // trailing wedge of thin radial lines, fading out behind the leading edge
+    for (int i = SWEEP_TRAIL_STEPS; i >= 0; i--) {
+        float deg = s_sweep_deg - (SWEEP_TRAIL_DEG * i / SWEEP_TRAIL_STEPS);
+        float th = (float)util_deg_to_rad(deg);
+        ln.p2.x = R_CX + (int)(R_RADIUS * sinf(th));
+        ln.p2.y = R_CY - (int)(R_RADIUS * cosf(th));
+        ln.width = (i == 0) ? 2 : 1;
+        ln.opa = (i == 0) ? LV_OPA_COVER
+                           : (lv_opa_t)(LV_OPA_60 * (SWEEP_TRAIL_STEPS - i) / SWEEP_TRAIL_STEPS);
+        lv_draw_line(layer, &ln);
+    }
+}
+
 static void draw_runways(lv_layer_t *layer, const ui_palette_t *pal, const settings_t *s)
 {
     if (!s->show_runways) return;
@@ -413,11 +444,15 @@ static void radar_redraw(void)
     draw_coastline(&layer, pal, &s);
     draw_grid(&layer, pal, &s);
     draw_runways(&layer, pal, &s);
+    draw_sweep(&layer, pal);
     uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
     draw_aircraft(&layer, pal, &s, now);
     draw_legend(&layer, pal);
     lv_canvas_finish_layer(s_canvas, &layer);
     update_chip(&s);
+
+    s_sweep_deg += SWEEP_STEP_DEG;
+    if (s_sweep_deg >= 360.0f) s_sweep_deg -= 360.0f;
 }
 
 static void on_canvas_click(lv_event_t *e)
@@ -525,6 +560,70 @@ void ui_radar_create(lv_obj_t *content)
     lv_obj_set_width(s_nearest, lv_pct(100));
 
     ui_radar_refresh();
+}
+
+bool ui_radar_screenshot(void)
+{
+    if (!s_cbuf || !sdlog_is_mounted()) return false;
+
+    struct stat st;
+    if (stat(SDLOG_MOUNT_POINT "/screenshots", &st) != 0) mkdir(SDLOG_MOUNT_POINT "/screenshots", 0777);
+
+    time_t now = time(NULL);
+    struct tm tmv;
+    localtime_r(&now, &tmv);
+    char path[80];
+    snprintf(path, sizeof(path), SDLOG_MOUNT_POINT "/screenshots/radar_%04d%02d%02d_%02d%02d%02d.bmp",
+             tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday,
+             tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
+
+    FILE *f = fopen(path, "wb");
+    if (!f) {
+        ESP_LOGW("ui", "screenshot open failed: %s", path);
+        return false;
+    }
+
+    // Canvas buffer is native little-endian RGB565 (the QSPI panel's
+    // big-endian byte swap happens later, in the display flush path - not
+    // in this offscreen buffer) - a BI_BITFIELDS 16bpp BMP with 5-6-5 masks
+    // matches it byte-for-byte, no conversion needed.
+    const int w = R_SIDE, h = R_SIDE;
+    const int row_bytes = w * 2;
+    const int pad = (4 - (row_bytes % 4)) % 4;
+    const uint32_t pixel_data_size = (uint32_t)(row_bytes + pad) * h;
+    const uint32_t header_size = 14 + 40 + 12; // file header + BITMAPINFOHEADER + 3 bitfield masks
+    const uint32_t file_size = header_size + pixel_data_size;
+
+    uint8_t bmfh[14] = {
+        'B', 'M',
+        (uint8_t)file_size, (uint8_t)(file_size >> 8), (uint8_t)(file_size >> 16), (uint8_t)(file_size >> 24),
+        0, 0, 0, 0,
+        (uint8_t)header_size, (uint8_t)(header_size >> 8), (uint8_t)(header_size >> 16), (uint8_t)(header_size >> 24),
+    };
+    fwrite(bmfh, 1, sizeof(bmfh), f);
+
+    uint8_t bmih[40] = {0};
+    uint32_t u32; int32_t i32; uint16_t u16;
+    u32 = 40; memcpy(&bmih[0], &u32, 4);
+    i32 = w; memcpy(&bmih[4], &i32, 4);
+    i32 = h; memcpy(&bmih[8], &i32, 4); // positive height = bottom-up
+    u16 = 1; memcpy(&bmih[12], &u16, 2); // planes
+    u16 = 16; memcpy(&bmih[14], &u16, 2); // bpp
+    u32 = 3; memcpy(&bmih[16], &u32, 4); // BI_BITFIELDS
+    u32 = pixel_data_size; memcpy(&bmih[20], &u32, 4);
+    fwrite(bmih, 1, sizeof(bmih), f);
+
+    uint32_t masks[3] = {0xF800, 0x07E0, 0x001F};
+    fwrite(masks, 4, 3, f);
+
+    static const uint8_t padbuf[4] = {0};
+    for (int y = h - 1; y >= 0; y--) { // BMP rows are bottom-up
+        fwrite(s_cbuf + (size_t)y * row_bytes, 1, row_bytes, f);
+        if (pad) fwrite(padbuf, 1, pad, f);
+    }
+    fclose(f);
+    ESP_LOGI("ui", "screenshot saved: %s", path);
+    return true;
 }
 
 void ui_radar_refresh(void)

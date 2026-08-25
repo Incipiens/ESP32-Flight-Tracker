@@ -9,7 +9,8 @@
 extern "C" {
 #endif
 
-// BSP for the WT32-SC01 Plus (ESP32-S3). LVGL sees a landscape 480 x 320 screen.
+// BSP for the Guition/Sunton JC4832W535 (ESP32-S3, AXS15231B QSPI combo LCD+touch).
+// LVGL sees a landscape 480 x 320 screen.
 #define BOARD_LCD_H_RES 480
 #define BOARD_LCD_V_RES 320
 

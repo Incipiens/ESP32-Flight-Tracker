@@ -22,8 +22,9 @@ size_t aircraft_store_count(void);
 // Copies under the lock.
 size_t aircraft_store_snapshot(aircraft_t *out, size_t max);
 
-// Matched by hex. Sets last_seen_ms to now.
-void aircraft_store_upsert(const aircraft_t *ac);
+// Matched by hex. Sets last_seen_ms to now. Returns true if this hex
+// wasn't already in the store (first sighting), false on an update.
+bool aircraft_store_upsert(const aircraft_t *ac);
 
 void aircraft_store_prune(uint32_t ttl_ms);
 

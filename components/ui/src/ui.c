@@ -4,6 +4,7 @@
 #include "app_settings.h"
 #include "aircraft_store.h"
 #include "util_geo.h"
+#include "board.h"
 #include "esp_lvgl_port.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
@@ -245,9 +246,30 @@ void ui_refresh_data(void)
     update_emergency();
 }
 
+static bool s_screen_asleep = false;
+
+static void check_screen_sleep(void)
+{
+    settings_t s; settings_get(&s);
+    if (s.sleep_timeout_s == 0) {
+        if (s_screen_asleep) { board_backlight_on(); s_screen_asleep = false; }
+        return;
+    }
+    uint32_t idle_ms = lv_display_get_inactive_time(NULL);
+    bool should_sleep = idle_ms >= s.sleep_timeout_s * 1000U;
+    if (should_sleep && !s_screen_asleep) {
+        board_backlight_set(0);
+        s_screen_asleep = true;
+    } else if (!should_sleep && s_screen_asleep) {
+        board_backlight_on();
+        s_screen_asleep = false;
+    }
+}
+
 void ui_tick(void)
 {
     static uint32_t tick_count;
+    check_screen_sleep();
     if (s_active == UI_SCREEN_RADAR) ui_radar_refresh();
     if ((++tick_count & 3U) == 0U) {
         if (s_active == UI_SCREEN_DIAGNOSTICS) ui_diag_refresh();

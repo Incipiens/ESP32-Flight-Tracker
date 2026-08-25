@@ -14,6 +14,9 @@ extern "C" {
 /* Each module builds into `content` and owns every widget it creates. */
 void ui_radar_create(lv_obj_t *content);
 void ui_radar_refresh(void); // snapshot + dead-reckon predict
+// Saves the current radar canvas as a BMP to /sdcard/screenshots. No-op
+// (returns false) if no SD card is mounted.
+bool ui_radar_screenshot(void);
 
 void ui_list_create(lv_obj_t *content);
 void ui_list_refresh(void);

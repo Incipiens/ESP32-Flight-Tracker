@@ -20,6 +20,9 @@ esp_err_t net_wifi_init(void)
         .retry_interval_ms = 3000,
         .retry_max_interval_ms = 30000,
         .auto_reconnect = true,
+        // Credentials are provisioned at runtime via the FlightTracker-Setup
+        // AP / captive portal below and stored by esp_wifi_manager (NVS) -
+        // never hardcode a network here, this file is public.
         .default_ap = {
             .ssid = "FlightTracker-Setup",
             .channel = 6,

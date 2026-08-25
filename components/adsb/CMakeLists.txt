@@ -5,6 +5,7 @@ idf_component_register(
         net
         cjson
         datastore
+        sdlog
         esp_timer
         esp_hw_support
         mbedtls
